@@ -1,1 +1,42 @@
-Data/Processed_Data/
+# Credentials: never commit these
+firmware/RadiatorArduino/secrets.h
+.env
+*.pem
+*.key
+*.crt
+*.csr
+certs/
+
+# Editor and operating system files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Large data (the Zenodo files are ~19 GB; GitHub rejects >100 MB)
+building_analysis/Data/Raw_Data/*.csv
+building_analysis/Data/Processed_Data/
+building_analysis/Data/dmi_outdoor_temp_cache.csv
+building_analysis/Models/*.pkl
+
+# Generated output (re-created by the run scripts)
+building_analysis/Outputs/*
+!building_analysis/Outputs/.keep
+results/**
+!results/**/
+!results/**/.keep
+
+# Output written next to the scripts when they are run on their own
+window_evaluation.txt
+window_detections.csv
+lstm_results.txt
+lstm_scores.csv
+sim_readings.csv
+sim_faults.csv
+radiator_data.csv
