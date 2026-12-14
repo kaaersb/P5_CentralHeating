@@ -1,0 +1,53 @@
+# MQTT to Supabase bridge
+#
+# Install:
+#   sudo cp 03_bridge.py /opt/radiator-bridge/bridge.py
+#   sudo cp 04_bridge.service /etc/systemd/system/radiator-bridge.service
+#   sudo nano /etc/systemd/system/radiator-bridge.service   # fill in secrets
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now radiator-bridge
+#
+# Watch it:
+#   journalctl -u radiator-bridge -f
+
+[Unit]
+Description=MQTT to Supabase bridge for radiator monitoring
+After=network-online.target mosquitto.service
+Wants=network-online.target
+Requires=mosquitto.service
+
+[Service]
+Type=simple
+User=radiator
+Group=radiator
+WorkingDirectory=/opt/radiator-bridge
+ExecStart=/usr/bin/python3 /opt/radiator-bridge/bridge.py
+
+# ---- configuration ----------------------------------------------------
+# Fill these in. The file is readable only by root, which is why the
+# Supabase key can live here rather than in the script.
+Environment=MQTT_HOST=localhost
+Environment=MQTT_PORT=8883
+Environment=MQTT_USER=bridge
+Environment=MQTT_PASS=CHANGE_ME
+Environment=MQTT_CA=/etc/mosquitto/certs/ca.crt
+Environment=SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co
+Environment=SUPABASE_KEY=sb_publishable_CHANGE_ME
+Environment=PYTHONUNBUFFERED=1
+
+# ---- resilience -------------------------------------------------------
+Restart=always
+RestartSec=10
+
+# ---- hardening --------------------------------------------------------
+# The bridge needs the network and one certificate file. Nothing else.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/etc/mosquitto/certs
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

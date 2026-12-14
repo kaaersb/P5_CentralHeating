@@ -1,0 +1,4 @@
+radiator_id,start,end,fault_type
+apt1_living_room,2026-12-08 14:25,2026-12-08 15:14,radiator_covered
+apt1_living_room,2026-12-12 12:20,2026-12-12 14:25,window_open
+apt1_living_room,2026-12-12 22:02,2026-12-12 23:00,radiator_covered
