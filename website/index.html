@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>HeatMonitor</title>
+        <link rel="stylesheet" href="style.css">
+    </head>
+    <body>
+        <header>
+            <div class="brand">
+                <div class="logo">♨</div>
+                <div>
+                    <h1>HeatMonitor</h1>
+                    <p>Smart radiator monitoring system</p>
+                </div>
+            </div>
+            <span class="demo">Demo mode</span>
+        </header>
+        <nav class="navigation">
+            <a href="#overview">Overview</a>
+            <a href="#history">History</a>
+            <a href="#report">Report</a>
+        </nav>
+        <main id="overview">
+            <div class="room-selector">
+                <label for="roomSelect">Select room</label>
+                <select id="roomSelect">
+                    <option value="rad_living">Living Room</option>
+                    <option value="rad_bedroom">Bedroom</option>
+                </select>
+            </div>
+            <h2 id="roomTitle">Living Room</h2>
+            <div class="dashboard">
+                <div class="card">
+                    <h3>Room temperature</h3>
+                    <div class="value" id="roomTemp">N/A</div>
+                </div>
+                <div class="card">
+                    <h3>Supply temperature</h3>
+                    <div class="value supply" id="supplyTemp">N/A</div>
+                </div>
+                <div class="card">
+                    <h3>Return temperature</h3>
+                    <div class="value return" id="returnTemp">N/A</div>
+                </div>
+                <div class="card">
+                    <h3>Radiator cooling (ΔT)</h3>
+                    <div class="value cooling" id="coolingTemp">N/A</div>
+                </div>
+                <div class="card">
+                    <h3>Outdoor temperature</h3>
+                    <div class="value" id="outdoorTemp">N/A</div>
+                </div>
+                <div class="card">
+                    <h3>System status</h3>
+                    <div class="status" id="systemStatus">Checking...</div>
+                    <p id="systemDescription">Checking backend connection...</p>
+                    <p id="lastUpdated">Last measurement: N/A</p>
+                </div>
+            </div>
+            <section class="analysis-panel unavailable" id="analysisPanel">
+                <h2>Heating analysis</h2>
+                <span class="analysis-status" id="analysisStatus">Loading</span>
+                <h3 id="analysisTitle">Loading analysis...</h3>
+                <p id="analysisDescription">Waiting for the backend.</p>
+                <p class="analysis-note"></p>
+            </section>
+            <section class="chart-section" id="history">
+                <h2>Temperature history</h2>
+                <p>Loading temperature history...</p>
+                <div class="time-selector">
+                    <button class="time-button" data-hours="1">1h</button>
+                    <button class="time-button active" data-hours="24">24h</button>
+                    <button class="time-button" data-hours="168">7d</button>
+                </div>
+                <div class="chart-container">
+                    <canvas id="temperatureChart"></canvas>
+                </div>
+            </section>
+            <section class="report-section" id="report">
+                <h2>Report a problem</h2>
+                <p>Have you noticed a problem with the selected radiator?</p>
+                <form id="problemForm">
+                    <label for="faultType">Type of problem</label>
+                    <select id="faultType" required>
+                        <option value="">Select a problem</option>
+                        <option value="radiator_covered">Radiator covered</option>
+                        <option value="thermostat_blocked">Blocked thermostat</option>
+                        <option value="thermostat_off">Radiator turned off</option>
+                        <option value="thermostat_max">Thermostat fully open</option>
+                        <option value="window_open">Open window</option>
+                        <option value="other">Other problem</option>
+                    </select>
+                    <label for="faultDescription">Description</label>
+                    <textarea id="faultDescription" placeholder="Describe what you have noticed..." rows="4" maxlength="2000"></textarea>
+                    <button type="submit" class="report-button">Submit report</button>
+                </form>
+                <p id="reportMessage" role="status"></p>
+                <h3>Reported problems</h3>
+                <ul id="reportList"></ul>
+            </section>
+        </main>
+        <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
+        <script src="script.js"></script>
+    </body>
+</html>
