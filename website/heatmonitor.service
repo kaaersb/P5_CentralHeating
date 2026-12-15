@@ -1,0 +1,45 @@
+# HeatMonitor website on the VM. See docs/LIVE_WEBSITE_SETUP.md.
+#
+#   sudo cp heatmonitor.service /etc/systemd/system/
+#   sudo nano /etc/systemd/system/heatmonitor.service      # fill in the key
+#   sudo chmod 600 /etc/systemd/system/heatmonitor.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now heatmonitor
+#
+# Logs:  journalctl -u heatmonitor -f
+
+[Unit]
+Description=HeatMonitor website
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=radiator
+Group=radiator
+WorkingDirectory=/opt/heatmonitor
+# One worker process, so every request shares the same cache of readings.
+ExecStart=/opt/heatmonitor/venv/bin/gunicorn --workers 1 --threads 8 --bind 0.0.0.0:8080 app:app
+Restart=always
+RestartSec=5
+
+# ---- configuration ----------------------------------------------------
+# The PUBLISHABLE key (sb_publishable_...): the website only reads.
+Environment=SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co
+Environment=SUPABASE_KEY=sb_publishable_CHANGE_ME
+# Database radiator id : website radiator id
+Environment=HEATMONITOR_RADIATORS=apt1_living_room:rad_living
+# Optional: ask for a password before showing the page. Leave empty for none.
+Environment=HEATMONITOR_PASSWORD=
+
+# ---- hardening --------------------------------------------------------
+# Writes only its fault-report database in its own folder.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/heatmonitor
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

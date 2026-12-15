@@ -152,7 +152,6 @@ def write_rows(rows: list[dict]) -> None:
     url = f"{ew.SUPABASE_URL}/rest/v1/{DETECTIONS_TABLE}"
     headers = {
         "apikey": ew.SUPABASE_KEY,
-        "Authorization": f"Bearer {ew.SUPABASE_KEY}",
         "Content-Type": "application/json",
         "Prefer": "return=minimal",
     }

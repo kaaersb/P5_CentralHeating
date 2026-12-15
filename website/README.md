@@ -10,12 +10,16 @@ radiator performance, visualize temperature measurements,
 display potential heating anomalies and allow users to
 report problems.
 
-The application currently operates in demo mode using
-historical example data.
+The application runs in one of two modes:
 
-Physical sensors and the machine learning model are not
-yet connected, but the application is prepared for
-future integration.
+- **Live mode**, when `SUPABASE_URL` and `SUPABASE_KEY` are set: the
+  measurements come from the sensor node through the Supabase database, and
+  the heating analysis shows the live detectors (threshold rule, robust
+  z-score and Isolation Forest) that `radiator_analysis/score_live.py`
+  writes every minute. Outdoor temperature comes from DMI. Deployment on the
+  VM and adding the page to a phone's home screen are described in
+  `docs/LIVE_WEBSITE_SETUP.md`.
+- **Demo mode** otherwise, using historical example data.
 
 ## 2. Features
 

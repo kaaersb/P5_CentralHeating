@@ -5,6 +5,14 @@
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>HeatMonitor</title>
         <link rel="stylesheet" href="style.css">
+        <!-- Lets the page be added to a phone's home screen and open like an app -->
+        <link rel="manifest" href="/manifest.json">
+        <meta name="theme-color" content="#174e43">
+        <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-title" content="HeatMonitor">
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     </head>
     <body>
         <header>
@@ -15,7 +23,7 @@
                     <p>Smart radiator monitoring system</p>
                 </div>
             </div>
-            <span class="demo">Demo mode</span>
+            <span class="demo" id="modeBadge">Demo mode</span>
         </header>
         <nav class="navigation">
             <a href="#overview">Overview</a>

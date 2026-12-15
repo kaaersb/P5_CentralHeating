@@ -241,6 +241,14 @@ async function loadHeatingAnalysis(radiatorId, showLoading = true) {
         title.textContent = data.title;
         description.textContent = data.description;
 
+        const detectorNames = {
+            normal: "normal", low: "low", fault: "FAULT",
+            not_running: "not heating", offline: "offline"
+        };
+        const detectorText = (data.detectors || [])
+            .map(d => d.name + ": " + (detectorNames[d.state] || d.state))
+            .join(" · ");
+
         // Update the colour of the analysis panel
 
         panel.classList.toggle("warning", data.anomaly === true);
@@ -259,7 +267,8 @@ async function loadHeatingAnalysis(radiatorId, showLoading = true) {
             note.textContent = "ML model not connected";
         } else if (data.analysis_date) {
             note.textContent =
-                "Analysis date: " + data.analysis_date;
+                "Live analysis " + data.analysis_date +
+                (detectorText ? " — " + detectorText : "");
         } else {
             note.textContent = "Analysis date unavailable";
         }
@@ -329,9 +338,33 @@ timeButtons.forEach(button => {
     });
 });
 
-// Display the selected room when the website opens
+// Hide rooms that have no measurements (in live mode only the radiators
+// with a sensor are shown), then display the selected room.
 
-updateRoom();
+async function initRooms() {
+    try {
+        const response = await fetch("/api/radiators", { cache: "no-store" });
+        if (response.ok) {
+            const available = (await response.json()).radiators;
+            if (available.length) {
+                [...roomSelect.options].forEach(option => {
+                    if (!available.includes(option.value)) option.remove();
+                });
+                available.forEach(id => {
+                    if (![...roomSelect.options].some(o => o.value === id)) {
+                        rooms[id] = rooms[id] || { name: id };
+                        roomSelect.add(new Option(rooms[id].name, id));
+                    }
+                });
+            }
+        }
+    } catch (error) {
+        console.error("Radiator list error:", error);
+    }
+    updateRoom();
+}
+
+initRooms();
 
 // Report a problem
 
@@ -470,7 +503,24 @@ async function loadSystemStatus() {
         const data = await response.json();
         if (requestId !== statusRequestId) return;
 
-        if (data.data_source === "demo_csv") {
+        document.getElementById("modeBadge").textContent =
+            data.mode === "live" ? "Live" : "Demo mode";
+
+        if (data.data_source === "supabase") {
+            const age = data.last_reading_age_min;
+            if (data.live_sensors) {
+                status.textContent = "Live sensors";
+                status.style.color = "#27845b";
+                description.textContent =
+                    "Last reading " + (age < 1 ? "less than a minute" : Math.round(age) + " min") + " ago";
+            } else {
+                status.textContent = "Sensor offline";
+                status.style.color = "#c0392b";
+                description.textContent = age === null
+                    ? "No readings received"
+                    : "No reading for " + Math.round(age) + " min";
+            }
+        } else if (data.data_source === "demo_csv") {
             status.textContent = "Demo data";
             status.style.color = "#174e43";
 

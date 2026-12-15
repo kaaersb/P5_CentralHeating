@@ -66,6 +66,16 @@ FIT_FRACTION = 0.50
 THRESHOLD_FRACTION = 0.25
 # the remaining 0.25 is the holdout used for the false alarm rate
 
+# How the baseline is divided into fit, threshold and holdout.
+#   "chronological": the first 50 % of baseline windows, the next 25 %, the
+#       last 25 %. Simple, but when the radiator heats far more on some days
+#       than others, the fit portion can end up covering only a few days.
+#   "daily": each calendar day is split 50/25/25 in time order, and the
+#       parts are pooled. Every portion then spans the whole baseline period
+#       and its range of weather, while each day's fit, threshold and
+#       holdout windows stay in separate consecutive blocks.
+SPLIT_MODE = "chronological"
+
 # A detection must persist this many consecutive windows. At 30 s sampling
 # 10 windows is 5 minutes, so one bad sample cannot raise an alert, while a
 # 45-minute episode still has ample room to be caught.
@@ -324,6 +334,21 @@ def alert_raised(flags: pd.Series, persistence: int) -> pd.Series:
 # Evaluation
 # ---------------------------------------------------------------------
 
+def _split3(b: pd.DataFrame):
+    n = len(b)
+    i_fit = int(n * FIT_FRACTION)
+    i_thr = int(n * (FIT_FRACTION + THRESHOLD_FRACTION))
+    return b.iloc[:i_fit], b.iloc[i_fit:i_thr], b.iloc[i_thr:]
+
+
+def split_baseline(baseline: pd.DataFrame):
+    """Fit / threshold / holdout portions according to SPLIT_MODE."""
+    if SPLIT_MODE == "daily":
+        parts = [_split3(g) for _, g in baseline.groupby(baseline["time"].dt.date)]
+        return tuple(pd.concat([p[i] for p in parts]) for i in range(3))
+    return _split3(baseline)
+
+
 def evaluate(df: pd.DataFrame, log: pd.DataFrame,
              baseline_end: pd.Timestamp, lines: list[str],
              fitted: dict | None = None) -> pd.DataFrame:
@@ -357,11 +382,7 @@ def evaluate(df: pd.DataFrame, log: pd.DataFrame,
                          "Collect more fault-free data before staging anything.")
             continue
 
-        # Chronological three-way split of the baseline.
-        n = len(baseline)
-        i_fit = int(n * FIT_FRACTION)
-        i_thr = int(n * (FIT_FRACTION + THRESHOLD_FRACTION))
-        fit, thr, holdout = baseline.iloc[:i_fit], baseline.iloc[i_fit:i_thr], baseline.iloc[i_thr:]
+        fit, thr, holdout = split_baseline(baseline)
 
         lines.append(f"  fit:       {len(fit):6d} windows  "
                      f"{fit['time'].min()} -> {fit['time'].max()}")
@@ -438,16 +459,19 @@ def evaluate(df: pd.DataFrame, log: pd.DataFrame,
 
         # --- 1. False alarm rate on the holdout ---
         hold = feats.loc[holdout.index]
-        span_h = (hold["time"].max() - hold["time"].min()).total_seconds() / 3600
+        # Hours actually covered by holdout windows (gaps between days or
+        # between blocks are not counted), so per-week rates are not diluted.
+        gaps = hold["time"].diff().dt.total_seconds().fillna(0)
+        span_h = gaps[gaps <= 300].sum() / 3600
         lines.append(f"\n1. FALSE ALARM RATE on {span_h:.1f} h of reserved "
-                     f"fault-free data")
+                     f"fault-free flowing data")
         for name, col in [("Isolation Forest", "if_detect"),
                           ("robust z-score", "z_detect"),
                           ("threshold rule", "rule_detect")]:
             ep = episodes_of(hold, col)
-            per_week = len(ep) / span_h * 168 if span_h else float("nan")
+            per_day = len(ep) / span_h * 24 if span_h else float("nan")
             lines.append(f"   {name:18s} {len(ep):3d} alert(s)"
-                         f"   {per_week:6.1f} per week at this rate")
+                         f"   {per_day:5.2f} per 24 h of flowing operation")
 
         # --- 2. Agreement between methods ---
         both = feats.dropna(subset=["score"])
@@ -531,6 +555,8 @@ def main() -> int:
                                   "(columns: time, radiator_id, supply_c, return_c, room_c)")
     ap.add_argument("--out", default="window_evaluation.txt")
     ap.add_argument("--detections", default="window_detections.csv")
+    ap.add_argument("--split", choices=["chronological", "daily"], default="chronological",
+                    help="how the baseline is divided into fit, threshold and holdout")
     ap.add_argument("--save-model", metavar="PATH",
                     help="also save the fitted detectors to this file, for "
                          "the live scorer (score_live.py)")
@@ -548,13 +574,17 @@ def main() -> int:
         sys.exit("No usable readings. Both sensors must be wired: every "
                  "feature is built on supply minus return.")
 
+    global SPLIT_MODE
+    SPLIT_MODE = a.split
+
     log = load_faults(a.faults)
     baseline_end = pd.Timestamp(a.baseline_end)
 
     lines = ["WINDOW-LEVEL EVALUATION",
              f"baseline ends: {baseline_end}",
              f"persistence:   {PERSISTENCE} windows",
-             f"threshold:     q{THRESHOLD_QUANTILE:.2f} of the threshold split"]
+             f"threshold:     q{THRESHOLD_QUANTILE:.2f} of the threshold split",
+             f"split:         {SPLIT_MODE}"]
 
     fitted: dict = {}
     scored = evaluate(df, log, baseline_end, lines, fitted)
