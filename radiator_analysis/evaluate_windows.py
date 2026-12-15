@@ -296,10 +296,28 @@ def mark_episodes(df: pd.DataFrame, log: pd.DataFrame) -> pd.DataFrame:
 
 
 def runs(flags: pd.Series, times: pd.Series, persistence: int) -> pd.Series:
-    """True where a flag is part of a run of at least `persistence` flags."""
+    """True where a flag is part of a run of at least `persistence` flags.
+
+    This marks the WHOLE run, including its first windows, once the run turns
+    out to be long enough. That is right for counting alerts and coverage,
+    but it looks ahead in time. For when an alert would actually be raised
+    in a live system, use alert_raised().
+    """
     run_id = (flags != flags.shift()).cumsum()
     run_len = flags.groupby(run_id).transform("size")
     return flags & (run_len >= persistence)
+
+
+def alert_raised(flags: pd.Series, persistence: int) -> pd.Series:
+    """True from the window at which a run of flags reaches `persistence`.
+
+    Causal version of runs(): uses only past windows, so the first True is the
+    moment a live system would raise the alert.
+    """
+    flags = flags.fillna(False).astype(bool)
+    run_id = (flags != flags.shift()).cumsum()
+    count = flags.astype(int).groupby(run_id).cumsum()
+    return flags & (count >= persistence)
 
 
 # ---------------------------------------------------------------------
@@ -307,7 +325,14 @@ def runs(flags: pd.Series, times: pd.Series, persistence: int) -> pd.Series:
 # ---------------------------------------------------------------------
 
 def evaluate(df: pd.DataFrame, log: pd.DataFrame,
-             baseline_end: pd.Timestamp, lines: list[str]) -> pd.DataFrame:
+             baseline_end: pd.Timestamp, lines: list[str],
+             fitted: dict | None = None) -> pd.DataFrame:
+    """Fit, score and evaluate every radiator.
+
+    If `fitted` is a dict, the fitted parameters of each radiator are stored
+    in it under the radiator id, so they can be saved and reused by the live
+    scorer (score_live.py) without refitting.
+    """
     results = []
 
     for rid, g in df.groupby("radiator_id"):
@@ -382,6 +407,7 @@ def evaluate(df: pd.DataFrame, log: pd.DataFrame,
         # Masked by the gate: a run of low cooling while the radiator is
         # warming up or shut is not a detection, and leaving it unmasked
         # made the exported column flag warm-up transients.
+        feats["z_flag"] = feats["steady_hot"] & (feats["z_cooling"] > Z_THRESHOLD)
         feats["z_detect"] = runs((feats["z_cooling"] > Z_THRESHOLD).fillna(False),
                                  feats["time"], PERSISTENCE) & feats["steady_hot"]
         lines.append(f"Robust z-score: median {med:.2f} C, MAD-sigma {mad:.2f} C, "
@@ -396,6 +422,19 @@ def evaluate(df: pd.DataFrame, log: pd.DataFrame,
                                     feats["time"], PERSISTENCE) & feats["steady_hot"]
         lines.append(f"Threshold rule: cooling below {RULE_FRACTION:.0%} of "
                      f"{ref_dt:.2f} C, i.e. below {RULE_FRACTION * ref_dt:.2f} C")
+
+        if fitted is not None:
+            fitted[rid] = {
+                "iforest": model,
+                "if_cut": cut,
+                "if_gate_level": gate_level,
+                "z_median": med,
+                "z_mad": mad,
+                "rule_ref": ref_dt,
+                "fit_start": str(fit["time"].min()),
+                "fit_end": str(fit["time"].max()),
+                "fit_windows": int(len(fit)),
+            }
 
         # --- 1. False alarm rate on the holdout ---
         hold = feats.loc[holdout.index]
@@ -447,17 +486,22 @@ def evaluate(df: pd.DataFrame, log: pd.DataFrame,
                              "cannot be detected from cooling.")
                 continue
 
-            for name, col in [("Isolation Forest", "if_detect"),
-                              ("robust z-score", "z_detect"),
-                              ("threshold rule", "rule_detect")]:
+            for name, col, flag_col in [("Isolation Forest", "if_detect", "if_flag"),
+                                        ("robust z-score", "z_detect", "z_flag"),
+                                        ("threshold rule", "rule_detect", "rule_flag")]:
                 hits = win[win[col]]
                 if hits.empty:
                     lines.append(f"      {name:18s} MISSED")
                 else:
                     delay = (hits["time"].iloc[0] - f["start"]).total_seconds() / 60
+                    raised = alert_raised(feats[flag_col], PERSISTENCE) & feats["steady_hot"]
+                    rwin = all_win.index[raised.loc[all_win.index].to_numpy()]
+                    alert_txt = (f"alert raised after "
+                                 f"{(feats.loc[rwin[0], 'time'] - f['start']).total_seconds() / 60:5.1f} min"
+                                 if len(rwin) else "alert raised after the episode ended")
                     cover = len(hits) / len(win)
-                    lines.append(f"      {name:18s} detected after "
-                                 f"{delay:5.1f} min, covering {cover:.0%} of "
+                    lines.append(f"      {name:18s} first flagged window after "
+                                 f"{delay:5.1f} min, {alert_txt}, covering {cover:.0%} of "
                                  f"the flowing windows")
 
         results.append(feats)
@@ -487,6 +531,9 @@ def main() -> int:
                                   "(columns: time, radiator_id, supply_c, return_c, room_c)")
     ap.add_argument("--out", default="window_evaluation.txt")
     ap.add_argument("--detections", default="window_detections.csv")
+    ap.add_argument("--save-model", metavar="PATH",
+                    help="also save the fitted detectors to this file, for "
+                         "the live scorer (score_live.py)")
     a = ap.parse_args()
 
     if a.csv:
@@ -509,7 +556,8 @@ def main() -> int:
              f"persistence:   {PERSISTENCE} windows",
              f"threshold:     q{THRESHOLD_QUANTILE:.2f} of the threshold split"]
 
-    scored = evaluate(df, log, baseline_end, lines)
+    fitted: dict = {}
+    scored = evaluate(df, log, baseline_end, lines, fitted)
 
     text = "\n".join(lines)
     print(text)
@@ -523,6 +571,28 @@ def main() -> int:
                 "in_episode", "episode_id"]
         scored[keep].to_csv(a.detections, index=False)
         print(f"\nWrote {a.out} and {a.detections}")
+
+    if a.save_model:
+        if not fitted:
+            sys.exit("No radiator had enough baseline data; no model saved.")
+        import joblib
+        import sklearn
+        bundle = {
+            "created": pd.Timestamp.now(tz=LOCAL_TZ).isoformat(),
+            "baseline_end": str(baseline_end),
+            "sklearn_version": sklearn.__version__,
+            "settings": {
+                "HOT_MARGIN_C": HOT_MARGIN_C,
+                "MAX_SLOPE_C_PER_MIN": MAX_SLOPE_C_PER_MIN,
+                "PERSISTENCE": PERSISTENCE,
+                "THRESHOLD_QUANTILE": THRESHOLD_QUANTILE,
+                "RULE_FRACTION": RULE_FRACTION,
+                "Z_THRESHOLD": Z_THRESHOLD,
+            },
+            "radiators": fitted,
+        }
+        joblib.dump(bundle, a.save_model)
+        print(f"Saved fitted detectors for {len(fitted)} radiator(s) to {a.save_model}")
 
     return 0
 
