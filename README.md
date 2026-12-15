@@ -15,7 +15,7 @@ smart heat meter data.
 ```
 firmware/RadiatorArduino/   Arduino UNO R4 WiFi sketch for the sensor node
 infrastructure/             broker setup, certificates, MQTT-to-Supabase bridge, schema
-dashboard/                  single-file monitoring page, reads Supabase directly
+dashboard/                  monitoring page and detections.js (live detector status)
 docs/                       VM setup steps, experiment protocol
 
 data/
@@ -28,6 +28,7 @@ radiator_analysis/          radiator data (Chapter 6.8 - 6.10)
   lstm_autoencoder.py           LSTM autoencoder
   simulate_radiator.py          thermal simulator for sanity checks
   export_from_supabase.py       export fresh readings from the database
+  score_live.py                 live scoring every minute on the VM (docs/LIVE_SCORING_SETUP.md)
 
 building_analysis/          Zenodo smart heat meter data (Chapter 6.7, 6.11)
   Data_processing/Data_Cleanup.py   raw files + DMI outdoor temperature

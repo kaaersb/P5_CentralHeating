@@ -327,7 +327,17 @@ def main() -> int:
         else:
             first = pd.Timestamp(ends[d][0])
             delay = (first - f["start"]).total_seconds() / 60
-            lines.append(f"      detected after {delay:.1f} min, "
+            # When a live system would raise the alert: the sequence at which
+            # the run of flags first reaches PERSISTENCE (uses no future data).
+            raw = err > cut
+            count = np.zeros(len(raw), int)
+            for i, v in enumerate(raw):
+                count[i] = (count[i - 1] + 1 if i and v else int(v))
+            raised = raw & (count >= PERSISTENCE) & sel
+            alert_txt = (f"alert raised after "
+                         f"{(pd.Timestamp(ends[raised][0]) - f['start']).total_seconds() / 60:.1f} min"
+                         if raised.any() else "alert raised after the episode ended")
+            lines.append(f"      first flagged sequence after {delay:.1f} min, {alert_txt}, "
                          f"{d.sum()}/{sel.sum()} sequences")
 
     text = "\n".join(lines)
