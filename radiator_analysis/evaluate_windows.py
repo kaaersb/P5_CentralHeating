@@ -471,18 +471,34 @@ def evaluate(df: pd.DataFrame, log: pd.DataFrame,
             ep = episodes_of(hold, col)
             per_day = len(ep) / span_h * 24 if span_h else float("nan")
             lines.append(f"   {name:18s} {len(ep):3d} alert(s)"
-                         f"   {per_day:5.2f} per 24 h of flowing operation")
+                         f"   {per_day:5.2f} per 24 h of flowing operation"
+                         f"   ({ends_cycle(feats, ep)} followed by the valve closing within 15 min)")
+
+        # Base rate for the bracketed numbers above: how many fault-free
+        # flowing windows are followed by the valve closing within 15 min.
+        tl = feats.sort_values("time")
+        off_t = tl.loc[~tl["steady_hot"], "time"].to_numpy()
+        on = tl[tl["steady_hot"] & ~tl["in_episode"]]["time"].to_numpy()
+        if len(off_t) and len(on):
+            k = np.searchsorted(off_t, on, side="right")
+            ok_k = k < len(off_t)
+            gap_min = (off_t[np.minimum(k, len(off_t) - 1)] - on) / np.timedelta64(1, "m")
+            share = float(np.mean(ok_k & (gap_min <= 15)))
+            lines.append(f"   for comparison, {share:.0%} of all fault-free flowing windows "
+                         f"are followed by the valve closing within 15 min")
 
         # --- 2. Agreement between methods ---
         both = feats.dropna(subset=["score"])
-        a, b = both["if_detect"], both["rule_detect"]
-        inter = (a & b).sum()
-        union = (a | b).sum()
-        lines.append(f"\n2. AGREEMENT between methods")
-        lines.append(f"   windows flagged by both:   {inter}")
-        lines.append(f"   windows flagged by either: {union}")
-        lines.append(f"   Jaccard overlap:           "
-                     f"{inter / union if union else float('nan'):.3f}")
+        lines.append(f"\n2. AGREEMENT between methods (windows with an alert, Jaccard overlap)")
+        names = [("Isolation Forest", "if_detect"), ("robust z-score", "z_detect"),
+                 ("threshold rule", "rule_detect")]
+        for i in range(len(names)):
+            for j in range(i + 1, len(names)):
+                a, b = both[names[i][1]], both[names[j][1]]
+                inter, union = int((a & b).sum()), int((a | b).sum())
+                lines.append(f"   {names[i][0]:16s} vs {names[j][0]:16s} "
+                             f"both {inter:5d}  either {union:5d}  "
+                             f"Jaccard {inter / union if union else float('nan'):.3f}")
 
         # --- 3. Per-episode detection ---
         rlog = log[log["radiator_id"] == rid]
@@ -528,9 +544,43 @@ def evaluate(df: pd.DataFrame, log: pd.DataFrame,
                                  f"{delay:5.1f} min, {alert_txt}, covering {cover:.0%} of "
                                  f"the flowing windows")
 
+        # --- 4. Fault-free data after the baseline period ---
+        # The detectors were fitted and their thresholds fixed on data before
+        # baseline_end. Flowing windows after it that are not inside an
+        # annotated episode were never seen during fitting, so they give a
+        # second, prospective false alarm rate for the same frozen detectors.
+        after = feats[feats["steady_hot"] & (feats["time"] >= baseline_end)
+                      & (~feats["in_episode"])]
+        lines.append(f"\n4. FALSE ALARM RATE after the baseline period")
+        if after.empty:
+            lines.append("   no fault-free flowing data after the baseline end yet")
+        else:
+            gaps = after["time"].diff().dt.total_seconds().fillna(0)
+            span_h = gaps[gaps <= 300].sum() / 3600
+            lines.append(f"   {after['time'].min()} -> {after['time'].max()}, "
+                         f"{span_h:.1f} h of fault-free flowing data")
+            for name, col in names:
+                ep = episodes_of(after, col)
+                per_day = len(ep) / span_h * 24 if span_h else float("nan")
+                lines.append(f"   {name:18s} {len(ep):3d} alert(s)"
+                             f"   {per_day:5.2f} per 24 h of flowing operation"
+                             f"   ({ends_cycle(feats, ep)} followed by the valve closing within 15 min)")
+                for st, en in ep:
+                    lines.append(f"      {st:%m-%d %H:%M} -> {en:%H:%M}")
+
         results.append(feats)
 
     return pd.concat(results) if results else pd.DataFrame()
+
+
+def ends_cycle(feats: pd.DataFrame, ep: list[tuple], minutes: int = 15) -> int:
+    """How many alerts are followed, within `minutes`, by the radiator
+    leaving the steady-hot state, i.e. the thermostat closing the valve."""
+    n = 0
+    for _, en in ep:
+        nxt = feats[(feats["time"] > en) & (feats["time"] <= en + pd.Timedelta(minutes=minutes))]
+        n += bool((~nxt["steady_hot"]).any())
+    return n
 
 
 def episodes_of(df: pd.DataFrame, col: str) -> list[tuple]:

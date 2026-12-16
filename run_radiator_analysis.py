@@ -61,6 +61,13 @@ def main() -> int:
          "--csv", READINGS, "--faults", FAULTS, "--baseline-end", BASELINE_END],
         cwd=OUT)
 
+    results["1b. Window detectors, daily split"] = run(
+        "1b   Same detectors with the daily split (sensitivity check)",
+        [os.path.join(SCRIPTS, "evaluate_windows.py"),
+         "--csv", READINGS, "--faults", FAULTS, "--baseline-end", BASELINE_END,
+         "--split", "daily"],
+        cwd=os.path.join(OUT, "daily_split"))
+
     try:
         import torch  # noqa: F401
         results["2. LSTM autoencoder"] = run(

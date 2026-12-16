@@ -296,15 +296,30 @@ def main() -> int:
 
     flags = persistent(err > cut, PERSISTENCE)
 
+    def alerts_in(idx):
+        """Alerts and flowing hours over the sequences in idx (gaps not counted)."""
+        times = pd.Series(ends[idx])
+        if times.empty:
+            return 0, 0.0
+        gaps = times.diff().dt.total_seconds().fillna(0)
+        hours = gaps[gaps <= 300].sum() / 3600
+        hit = times[flags[idx]]
+        n = 0 if hit.empty else int((hit.diff() > pd.Timedelta("10min")).cumsum().nunique())
+        return n, hours
+
     # --- false alarms on the holdout ---
-    hold_times = pd.Series(ends[hold_i])
-    span_h = (hold_times.max() - hold_times.min()).total_seconds() / 3600
-    hit = hold_times[flags[hold_i]]
-    n_alerts = 0 if hit.empty else (hit.diff() > pd.Timedelta("10min")).cumsum().nunique()
-    lines.append(f"\n1. FALSE ALARMS on {span_h:.1f} h of reserved fault-free data: "
-                 f"{n_alerts} "
-                 f"({n_alerts / span_h * 168:.0f} per week at this rate)"
+    n_alerts, span_h = alerts_in(hold_i)
+    lines.append(f"\n1. FALSE ALARMS on {span_h:.1f} h of reserved fault-free flowing data: "
+                 f"{n_alerts} alert(s), {n_alerts / span_h * 24:.2f} per 24 h of flowing operation"
                  if span_h else "\n1. FALSE ALARMS: holdout too short to rate")
+
+    # --- false alarms after the baseline period (frozen model, unseen data) ---
+    after_i = np.where((ends >= np.datetime64(baseline_end)) & ~in_ep)[0]
+    n_after, h_after = alerts_in(after_i)
+    lines.append(f"\n1b. FALSE ALARMS after the baseline period: "
+                 + (f"{n_after} alert(s) on {h_after:.1f} h of fault-free flowing data, "
+                    f"{n_after / h_after * 24:.2f} per 24 h of flowing operation"
+                    if h_after else "no fault-free sequences after the baseline end yet"))
 
     # --- per-episode detection ---
     lines.append(f"\n2. ANNOTATED EPISODES ({len(log)})")
