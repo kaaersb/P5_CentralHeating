@@ -51,3 +51,4 @@ lstm_scores.csv
 sim_readings.csv
 sim_faults.csv
 radiator_data.csv
+report_figures/
